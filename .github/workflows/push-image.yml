@@ -1,0 +1,24 @@
+# RT-03 P13: push P1's engine image (fake code; saved with `docker save` on the Mac) to ghcr.io/abd-org-harn.
+# The workflow's own GITHUB_TOKEN with packages: write; no personal token.
+name: push-image
+on: workflow_dispatch
+permissions:
+  contents: read
+  packages: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: load, tag, push
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          docker load -i image/rt03add-p1-engine.tar.gz
+          docker tag rt03add-p1-engine:local ghcr.io/abd-org-harn/rt03add-p13-engine:p1-a10a3bf3
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push ghcr.io/abd-org-harn/rt03add-p13-engine:p1-a10a3bf3 | tee push.log
+          docker image inspect ghcr.io/abd-org-harn/rt03add-p13-engine:p1-a10a3bf3 --format 'id {{.Id}} repoDigests {{json .RepoDigests}} size {{.Size}}' | tee -a "$GITHUB_STEP_SUMMARY"
+          docker logout ghcr.io

@@ -1,0 +1,23 @@
+# RT-03 P13 (stand-in, not AWS): cold pull of P1's engine image from ghcr.io on a fresh GitHub-hosted runner,
+# then container start -> first answer (P1's definition), with P1's Postgres in a container next to it.
+name: cold-start
+on: workflow_dispatch
+permissions:
+  contents: read
+  packages: read
+jobs:
+  cold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: cold pull and start
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash engine-run/actions-cold.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p13-cold-start
+          path: out/
+          retention-days: 5

@@ -1,0 +1,27 @@
+# RT-03 P13 (stand-in, not AWS): Q10's GitHub REST call set from a GitHub-hosted runner.
+# P13_GH_TOKEN is a short-lived installation token of the RT-03 test App, minted on the Mac for one private test
+# repo, set as a repo secret just before this run, then revoked and the secret deleted right after it.
+name: latency
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  latency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: run lat.js
+        env:
+          P13_TOKEN: ${{ secrets.P13_GH_TOKEN }}
+          P13_IMDS: '1'
+        run: |
+          mkdir -p out
+          { date -u +%FT%TZ; uptime; nproc; node --version; } > out/load-actions.txt
+          node lat.js actions 20 5 10 out/lat-actions.json
+          { date -u +%FT%TZ; uptime; } >> out/load-actions.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: p13-latency
+          path: out/
+          retention-days: 5
