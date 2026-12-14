@@ -1,7 +1,14 @@
 # RT-03 P13: push P1's engine image (fake code; saved with `docker save` on the Mac) to ghcr.io/abd-org-harn.
 # The workflow's own GITHUB_TOKEN with packages: write; no personal token.
+# Run 1 (17:24Z) pushed the index with its build attestation and got "denied" on the manifest; this version pushes
+# the linux/amd64 image manifest only, and on failure prints the registry's error body (no token is printed).
 name: push-image
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      pkg:
+        description: package name under ghcr.io/abd-org-harn/
+        default: rt03add-p13-engine
 permissions:
   contents: read
   packages: write
@@ -14,11 +21,22 @@ jobs:
       - name: load, tag, push
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PKG: ${{ inputs.pkg }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          IMG="ghcr.io/abd-org-harn/$PKG:p1-a10a3bf3"
+          docker version --format 'docker {{.Server.Version}}'; docker info --format 'storage {{.Driver}} {{json .DriverStatus}}'
           docker load -i image/rt03add-p1-engine.tar.gz
-          docker tag rt03add-p1-engine:local ghcr.io/abd-org-harn/rt03add-p13-engine:p1-a10a3bf3
+          docker tag rt03add-p1-engine:local "$IMG"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push ghcr.io/abd-org-harn/rt03add-p13-engine:p1-a10a3bf3 | tee push.log
-          docker image inspect ghcr.io/abd-org-harn/rt03add-p13-engine:p1-a10a3bf3 --format 'id {{.Id}} repoDigests {{json .RepoDigests}} size {{.Size}}' | tee -a "$GITHUB_STEP_SUMMARY"
+          if docker push --platform linux/amd64 "$IMG" 2>&1 | grep -v -E 'Waiting|Preparing|Pushing'; then :; fi
+          RT=$(curl -s -u "$GITHUB_ACTOR:$GHCR_TOKEN" "https://ghcr.io/token?service=ghcr.io&scope=repository:abd-org-harn/$PKG:pull,push" | jq -r .token)
+          echo "manifest check after push:"
+          curl -s -o /dev/null -w 'HEAD tag: HTTP %{http_code}\n' -I -H "Authorization: Bearer $RT" -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json' "https://ghcr.io/v2/abd-org-harn/$PKG/manifests/p1-a10a3bf3"
+          mkdir -p x && tar -xzf image/rt03add-p1-engine.tar.gz -C x blobs/sha256/213bfd1d35917851a82606ce4919f20d8db792308cefac9b2f22ce47ca403a8c
+          echo "diagnostic PUT of the image manifest (tag diag), registry answer:"
+          curl -s -w '\nHTTP %{http_code}\n' -X PUT -H "Authorization: Bearer $RT" -H 'Content-Type: application/vnd.oci.image.manifest.v1+json' \
+            --data-binary @x/blobs/sha256/213bfd1d35917851a82606ce4919f20d8db792308cefac9b2f22ce47ca403a8c "https://ghcr.io/v2/abd-org-harn/$PKG/manifests/diag"
+          unset RT
+          docker image inspect "$IMG" --format 'id {{.Id}} repoDigests {{json .RepoDigests}}' | tee -a "$GITHUB_STEP_SUMMARY"
           docker logout ghcr.io
