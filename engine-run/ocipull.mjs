@@ -5,7 +5,7 @@
 // Usage: node ocipull.mjs <registry> <repo> <tag|digest> <outdir>      e.g. ghcr.io abd-org-harn/rt03add-p13-engine p1-a10a3bf3 /tmp/p13/img
 // Prints one JSON line of timings. <outdir>/rootfs is the unpacked image; <outdir>/config.json its config.
 import { createHash } from 'node:crypto';
-import { createWriteStream, mkdirSync, writeFileSync, rmSync, unlinkSync } from 'node:fs';
+import { createWriteStream, mkdirSync, writeFileSync, rmSync, unlinkSync, readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { execFileSync } from 'node:child_process';
@@ -13,7 +13,7 @@ import { performance } from 'node:perf_hooks';
 
 const [registry, repo, ref, outdir] = process.argv.slice(2);
 if (!outdir) { console.error('usage: node ocipull.mjs <registry> <repo> <tag|digest> <outdir>'); process.exit(2); }
-const host = registry === 'docker.io' ? 'registry-1.docker.io' : registry;
+const host = registry.startsWith('oci:') ? null : registry === 'docker.io' ? 'registry-1.docker.io' : registry;
 const ACCEPT = ['application/vnd.oci.image.index.v1+json', 'application/vnd.docker.distribution.manifest.list.v2+json',
   'application/vnd.oci.image.manifest.v1+json', 'application/vnd.docker.distribution.manifest.v2+json'].join(', ');
 const t0 = performance.now();
@@ -21,6 +21,13 @@ const ms = (t) => +(t - t0).toFixed(1);
 let auth = null;
 
 async function get(path, accept) {
+  // registry "oci:<dir>": an OCI layout on disk (e.g. a `docker save` tarball, unpacked). No network: unpack cost only.
+  if (registry.startsWith('oci:')) {
+    const dir = registry.slice(4);
+    let ref2 = path.slice(path.indexOf('/') + 1);
+    if (!ref2.startsWith('sha256:')) ref2 = JSON.parse(readFileSync(`${dir}/index.json`, 'utf8')).manifests.find((m) => (m.annotations || {})['org.opencontainers.image.ref.name'] === ref2).digest;
+    return new Response(readFileSync(`${dir}/blobs/sha256/${ref2.slice(7)}`));
+  }
   const url = `https://${host}/v2/${repo}/${path}`;
   let r = await fetch(url, { headers: { Accept: accept || '*/*', ...(auth ? { Authorization: auth } : {}) } });
   if (r.status === 401 && !auth) {
